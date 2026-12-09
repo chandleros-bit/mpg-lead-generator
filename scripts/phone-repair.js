@@ -12,11 +12,10 @@
 // Geocoding API, and never written or printed. Only the coordinates are kept,
 // in .env, which git ignores.
 //
-//   Get-Content start.txt | npm run phone-repair -- set-start     (PowerShell)
-//   npm run phone-repair -- set-start < start.txt                 (bash)
+//   npm run phone-repair -- set-start
 //
-// Or run it with no redirect and type the address, then Enter and Ctrl+Z
-// (Windows) or Ctrl+D.
+// It asks for the address and finishes when you press Enter. The address is
+// not echoed back, saved or logged.
 import fs from "node:fs";
 import { loadConfig } from "../lib/config.js";
 import { dbConfig } from "../lib/db.js";
@@ -34,10 +33,29 @@ function fail(msg) {
   process.exit(1);
 }
 
-async function readStdin() {
-  const chunks = [];
-  for await (const c of process.stdin) chunks.push(c);
-  return Buffer.concat(chunks).toString("utf8").trim();
+// The first line of a stream: done at the first Enter, or at the end of the
+// stream when it has none. Waiting for the end alone left an interactive run
+// hanging, since Ctrl+Z does not reach node through npm on Windows.
+export function readFirstLine(stream) {
+  return new Promise((resolve, reject) => {
+    let buf = "";
+    const done = (text) => {
+      stream.off("data", onData);
+      stream.off("end", onEnd);
+      stream.off("error", reject);
+      if (stream.pause) stream.pause();
+      resolve(text.trim());
+    };
+    const onData = (chunk) => {
+      buf += chunk.toString("utf8");
+      const nl = buf.indexOf("\n");
+      if (nl >= 0) done(buf.slice(0, nl));
+    };
+    const onEnd = () => done(buf);
+    stream.on("data", onData);
+    stream.on("end", onEnd);
+    stream.on("error", reject);
+  });
 }
 
 // Set or replace KEY=value lines in an env file's text, leaving the rest alone.
@@ -56,7 +74,8 @@ export function setEnvLines(text, values) {
 
 async function setStart(cfg) {
   if (!cfg.apiKey) fail("GOOGLE_PLACES_API_KEY is not set. Put it in .env first.");
-  const address = await readStdin();
+  if (process.stdin.isTTY) process.stdout.write("Start address, then Enter (only its coordinates are kept): ");
+  const address = await readFirstLine(process.stdin);
   if (!address) fail("No address on stdin.");
   let point;
   try {

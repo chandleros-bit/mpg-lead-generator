@@ -188,7 +188,7 @@ writing the address down:
 npm run phone-repair -- set-start
 ```
 
-Type the address, press Enter, then Ctrl+Z and Enter. It is sent to Google's
+Type the address at the prompt and press Enter. It is sent to Google's
 Geocoding API and only the coordinates are kept, in `.env`.
 
 Schedules (`vercel.json`, Vercel Cron, set `CRON_SECRET` in Vercel):

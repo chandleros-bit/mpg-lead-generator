@@ -130,3 +130,17 @@ test("a come-back needs a date before anything is written", async () => {
     }
   }
 });
+
+test("set-start takes the first line, so Enter is enough", async () => {
+  const { readFirstLine } = await import("../scripts/phone-repair.js");
+  const { PassThrough } = await import("node:stream");
+  const typed = new PassThrough();
+  const line = readFirstLine(typed);
+  typed.write("123 Example ");
+  typed.write("St\r\nleftover");
+  assert.equal(await line, "123 Example St");
+  const piped = new PassThrough();
+  const whole = readFirstLine(piped);
+  piped.end("1 Main St");
+  assert.equal(await whole, "1 Main St");
+});
