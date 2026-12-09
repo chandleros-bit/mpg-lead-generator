@@ -137,8 +137,16 @@ Vercel and redeploy. Without them, searches still work but nothing is kept.
 Re-run `supabase/schema.sql` after pulling a change that touches it — every
 statement in it checks before it creates, so running it again is safe and is
 how an existing database picks up a new column or table. The Today tab needs
-the `leads.today_on` column it adds, and saved views need the `saved_views`
-table; without them the tab comes back empty and views cannot be kept.
+the `leads.today_on` column it adds, and the lead list reads `saved_views` on
+every load, so a database missing that table fails the whole list, not just the
+views.
+
+`npm run check-schema` reports whether the live database has everything the
+file declares, and names what is missing if it does not. It reads
+`SUPABASE_URL` and `SUPABASE_SERVICE_KEY` from the environment (or from
+`.env.local`) and skips quietly when they are not set. Run it after changing
+the file and before a deploy that depends on the change: it is what stands
+between a forgotten paste and a 404 in the browser.
 
 ## Using the dashboard
 

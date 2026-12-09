@@ -4,6 +4,11 @@
 -- Row level security is ON with no policies, so the public (anon) key can read
 -- and write nothing. Only the server, using the service role key from Vercel's
 -- environment, can touch these tables.
+--
+-- Nothing applies this file automatically, so a table added here reaches
+-- production only when someone runs it. `npm run check-schema` compares the
+-- live database against this file and names whatever is missing; run it after
+-- editing here.
 
 create table if not exists runs (
   id             bigserial primary key,

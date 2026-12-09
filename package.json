@@ -8,6 +8,7 @@
   },
   "scripts": {
     "test": "node --test",
+    "check-schema": "node --env-file-if-exists=.env.local scripts/check-schema.js",
     "sync-verticals": "node scripts/sync-verticals.js"
   }
 }
