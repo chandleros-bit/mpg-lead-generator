@@ -38,13 +38,31 @@
   "weights": {
     "displacement": {"dissatisfaction_max": 35, "keyword_pain_max": 12, "tech_max": 20, "volume_max": 20, "processor_max": 25, "processor_ambiguous_max": 10, "processor_integrated_max": 28, "high_ticket_max": 8, "icp_tiebreak": 3},
     "displacement_profiles": {
-      "service": {"dissatisfaction_max": 15, "volume_max": 25, "volume_by_reviews": true, "volume_full_at": 150, "processor_integrated_max": 30, "high_ticket_max": 20, "financing_points": 10}
+      "service": {"dissatisfaction_max": 15, "volume_max": 25, "volume_by_reviews": true, "volume_full_at": 150, "processor_integrated_max": 30, "high_ticket_max": 20, "financing_points": 10},
+      "phone_repair": {"review_max": 45, "review_full_at": 250, "rating_points": 5, "rating_floor": 4.0, "open_early_points": 15, "open_by_hour": 10, "pos_points": 10, "repair_software_penalty": 20, "icp_tiebreak": 5}
     },
     "greenfield": {"recency_max": 40, "volume_potential_max": 30, "setup_gap_max": 27, "icp_tiebreak": 3},
     "website_unknown": {"tech_points": 8, "setup_gap_factor": 0.5},
     "volume_confidence": {"full_at": 20, "half_at": 10},
     "buckets": {"hot": 70, "warm": 40},
     "greenfield_review_cutoff": 8
+  },
+  "phone_repair": {
+    "zips": ["77449", "77450", "77493", "77494", "77084", "77094", "77077", "77082", "77042", "77063", "77072", "77083"],
+    "zones": [
+      { "id": "katy", "label": "Katy", "zips": ["77449", "77450", "77493", "77494"] },
+      { "id": "energy_corridor", "label": "Energy Corridor and Highway 6", "zips": ["77084", "77094", "77077"] },
+      { "id": "westchase", "label": "Westchase and Westheimer", "zips": ["77082", "77042", "77063"] },
+      { "id": "alief", "label": "Alief and Mission Bend", "zips": ["77072", "77083"] }
+    ],
+    "route": { "stops": 20, "waypoints_per_link": 9 },
+    "refresh": { "max_pages": 3, "redetail_top": 25, "time_budget_ms": 45000, "concurrency": 4 },
+    "chains": {
+      "exclude": ["uBreakiFix", "Asurion", "CPR Cell Phone Repair", "Batteries Plus", "Apple Store", "Best Buy", "Walmart", "AT&T Store", "T-Mobile", "Verizon"],
+      "exclude_domains": ["ubreakifix.com", "asurion.com", "cellphonerepair.com", "batteriesplus.com", "apple.com", "bestbuy.com", "walmart.com"],
+      "check": ["Cricket", "Metro by T-Mobile", "MetroPCS", "Boost Mobile", "Authorized Retailer", "Authorized Dealer"]
+    },
+    "reject_types": ["department_store", "supermarket", "grocery_store", "shopping_mall", "bank", "restaurant", "gas_station", "convenience_store"]
   },
   "sources": {
     "tabc": { "enabled": true, "counties": ["Harris", "Fort Bend"], "since_days": 120, "app_token_env": "TABC_APP_TOKEN" }

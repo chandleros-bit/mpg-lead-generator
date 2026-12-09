@@ -325,3 +325,36 @@ a:hover { color: #1E3A8A; }
   #search { width: 100%; }
   .detail { grid-template-columns: 1fr; padding-left: 18px; }
 }
+
+/* ---------- Today's Route ---------- */
+.on-route .tools, .on-route .chips-row, .on-route .views, .on-route .table-wrap { display: none; }
+.route { display: flex; flex-direction: column; gap: 12px; }
+.route-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.route-links { display: flex; flex-wrap: wrap; gap: 8px; }
+.route-links .btn { text-decoration: none; display: inline-flex; align-items: center; }
+.script { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 16px; }
+.script summary { cursor: pointer; font-weight: 600; }
+.script .talk { margin: 10px 0 6px; max-width: 70ch; }
+.script-note { margin: 0; font-size: 12px; color: var(--muted); }
+.stops { list-style: none; margin: 0; padding: 0; background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 1px 2px rgba(14,17,22,.04); }
+.stop { display: flex; gap: 14px; padding: 14px 18px; border-bottom: 1px solid var(--line-soft); }
+.stop:last-child { border-bottom: 0; }
+.stop-n { flex: none; width: 30px; height: 30px; border-radius: 999px; background: var(--ink); color: #fff; display: inline-flex; align-items: center; justify-content: center; font-family: var(--mono); font-weight: 600; font-size: 13px; }
+.stop:not(.st-new) .stop-n { background: var(--line); color: var(--text-2); }
+.stop-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.stop-top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.stop-name { font-weight: 600; font-size: 15px; }
+.stop-status { font-size: 12px; font-weight: 500; color: var(--muted); }
+.st-talked .stop-status, .st-statement_received .stop-status { color: var(--open); }
+.st-dnc .stop-status { color: var(--dnc-ink); }
+.stop-addr { color: var(--text-2); }
+.stop-owner { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.owner-edit { display: inline-flex; align-items: center; gap: 6px; }
+.owner-edit input { min-height: 32px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; width: 200px; }
+.src { font-size: 12px; color: var(--muted); }
+.cb-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.cb-row input { min-height: 32px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; }
+@media (max-width: 640px) {
+  .stop { padding: 12px; gap: 10px; }
+  .owner-edit input { width: 150px; }
+}

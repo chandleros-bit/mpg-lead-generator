@@ -11,9 +11,13 @@ export const OUTCOME_LABELS = {
   meeting_set: "Meeting set",
   not_a_fit: "Not a fit",
   dnc: "Do not contact",
+  statement_received: "Statement received",
+  come_back: "Come back",
 };
 
-export const CONVERSATION_OUTCOMES = ["talked", "meeting_set", "not_a_fit", "dnc"];
+export const CONVERSATION_OUTCOMES = ["talked", "meeting_set", "statement_received", "not_a_fit", "dnc"];
+// What a walk-in can end in, in button order on the route.
+export const VISIT_OUTCOMES = ["talked", "statement_received", "come_back", "not_a_fit", "dnc"];
 export const ATTEMPT_OUTCOMES = ["no_answer", "voicemail"];
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -95,6 +99,7 @@ export function tabLeads(leads, tab, today, now = Date.now()) {
 
 export const FILTERS = [
   ["to_call", "To call"], ["hot", "Hot"], ["warm", "Warm"], ["new", "New"], ["worked", "Worked"],
+  ["statements", "Statements"],
 ];
 
 export function applyFilter(leads, filter, lastRunId) {
@@ -103,6 +108,7 @@ export function applyFilter(leads, filter, lastRunId) {
     case "warm": return leads.filter((l) => l.status === "to_call" && l.bucket === "warm");
     case "new": return leads.filter((l) => isNewLead(l, lastRunId));
     case "worked": return leads.filter((l) => l.status === "worked");
+    case "statements": return leads.filter((l) => l.last_outcome === "statement_received");
     case "to_call":
     default: return leads.filter((l) => l.status === "to_call");
   }

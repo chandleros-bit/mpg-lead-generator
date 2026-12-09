@@ -15,9 +15,9 @@ const DEMO_RAW = require("../public/demo_places.json");
 
 // ---------- pure logic ----------
 
-test("the four conversation outcomes are exactly the ones that count", () => {
+test("the conversation outcomes are exactly the ones that count", () => {
   const conv = Object.keys(OUTCOMES).filter((k) => OUTCOMES[k].conversation).sort();
-  assert.deepEqual(conv, ["dnc", "meeting_set", "not_a_fit", "talked"]);
+  assert.deepEqual(conv, ["dnc", "meeting_set", "not_a_fit", "statement_received", "talked"]);
 });
 
 test("outcomes move the lead to the right list", () => {
@@ -38,7 +38,24 @@ test("conversation counts ignore attempts", () => {
     { outcome: "talked" }, { outcome: "talked" }, { outcome: "meeting_set" },
     { outcome: "voicemail" }, { outcome: "no_answer" }, { outcome: "dnc" }, { outcome: "not_a_fit" },
   ]);
-  assert.deepEqual(c, { total: 5, dials: 7, talked: 2, meeting_set: 1, not_a_fit: 1, dnc: 1 });
+  assert.deepEqual(c, { total: 5, dials: 7, talked: 2, meeting_set: 1, not_a_fit: 1, dnc: 1, statement_received: 0 });
+});
+
+test("a statement counts as a conversation; a come-back is an attempt", () => {
+  const c = conversationCounts([{ outcome: "statement_received" }, { outcome: "come_back" }, { outcome: "talked" }]);
+  assert.deepEqual(c, { total: 2, dials: 3, talked: 1, meeting_set: 0, not_a_fit: 0, dnc: 0, statement_received: 1 });
+  const now = "2026-12-09T17:00:00.000Z";
+  assert.equal(leadPatchForOutcome({ outcome: "statement_received" }, now).status, "worked");
+  const back = leadPatchForOutcome({ outcome: "come_back", callback_on: "2026-12-14" }, now);
+  assert.equal(back.status, "to_call");
+  assert.equal(back.callback_on, "2026-12-14");
+});
+
+test("a statement marks the tracker's Statement received column", () => {
+  const row = visitsRow({ outcome: "statement_received", call_date: "2026-12-09", contact: "Ana", notes: "", decision_maker: true },
+    { name: "Fruit Fix", phone: "(281) 555-0100", bucket: "hot" });
+  assert.equal(row[9], "Yes");
+  assert.equal(row[4], "Statement received");
 });
 
 test("the day rolls over at midnight Central, not UTC", () => {

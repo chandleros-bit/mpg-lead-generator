@@ -61,6 +61,12 @@ export function resolveVerticals(param, cfgVerticals) {
   const v = String(param || "").trim();
   if (!v || v === "default") return { verticals: cfgVerticals, single: false };
   if (!getVertical(v)) return { error: `Unknown vertical "${v}".` };
+  // Walk-in verticals have one way in: the territory sweep, which knows the
+  // ZIPs, the chain rules and the flags. A one-off search would save the same
+  // shops without them.
+  if (getVertical(v).walk_in) {
+    return { error: `${getVertical(v).label} is refreshed by the monthly territory sweep, not by a search here.` };
+  }
   return { verticals: [v], single: true };
 }
 
