@@ -92,7 +92,7 @@ test("filters: to call excludes worked; hot and warm are uncalled only", () => {
   assert.deepEqual(applyFilter(leads, "to_call").map((l) => l.id), [1, 3]);
   assert.deepEqual(applyFilter(leads, "hot").map((l) => l.id), [1]);
   assert.deepEqual(applyFilter(leads, "worked").map((l) => l.id), [2]);
-  assert.deepEqual(filterCounts(leads, null), { to_call: 2, hot: 1, warm: 1, new: 0, worked: 1 });
+  assert.deepEqual(filterCounts(leads, null), { to_call: 2, hot: 1, warm: 1, new: 0, worked: 1, statements: 0 });
 });
 
 test("new means first found in the tab's latest run", () => {
@@ -132,4 +132,15 @@ test("tel links dial US numbers with the country code", () => {
   assert.equal(telHref("(281) 555-0118"), "tel:+12815550118");
   assert.equal(telHref("1-281-555-0118"), "tel:+12815550118");
   assert.equal(telHref(""), "");
+});
+
+test("the Statements filter finds every lead whose last outcome was a statement", async () => {
+  const { applyFilter, filterCounts } = await import("../public/desk-view.js");
+  const leads = [
+    { id: 1, status: "worked", last_outcome: "statement_received" },
+    { id: 2, status: "worked", last_outcome: "talked" },
+    { id: 3, status: "to_call", last_outcome: null },
+  ];
+  assert.deepEqual(applyFilter(leads, "statements", null).map((l) => l.id), [1]);
+  assert.equal(filterCounts(leads, null).statements, 1);
 });

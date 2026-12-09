@@ -6,7 +6,7 @@
 import { loadConfig } from "../lib/config.js";
 import { dbConfig, select, selectAll, insert, update, remove, DbUnreachable } from "../lib/db.js";
 import {
-  DEFAULT_GOAL, DEFAULT_TIMEZONE, OUTCOMES, isOutcome, isIsoDate, dayIn,
+  DEFAULT_GOAL, DEFAULT_TIMEZONE, OUTCOMES, NEEDS_DATE, isOutcome, isIsoDate, dayIn,
   leadPatchForOutcome, conversationCounts, sidebarCounts, visitsTsv,
 } from "../lib/desk.js";
 import { getVertical } from "../lib/verticals/index.js";
@@ -226,6 +226,11 @@ export async function POST(req) {
   try {
     if (body.action === "outcome") {
       if (!isOutcome(body.outcome)) return json({ error: "Unknown outcome." }, 400);
+      // A come-back with no date would never come due, and the shop would drop
+      // off every route for good.
+      if (NEEDS_DATE.has(body.outcome) && !callbackOn) {
+        return json({ error: "Pick the day to come back." }, 400);
+      }
       const conversation = OUTCOMES[body.outcome].conversation;
       await insert(db, "calls", [{
         lead_id: leadId,

@@ -5,6 +5,12 @@
     "featured": true
   },
   {
+    "id": "phone_repair",
+    "label": "Phone repair",
+    "featured": true,
+    "walk_in": true
+  },
+  {
     "id": "dentist",
     "label": "Dentists",
     "featured": true

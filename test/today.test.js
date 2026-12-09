@@ -159,3 +159,19 @@ test("every section has a label", () => {
     assert.match(sectionLabel(id), /\S/);
   }
 });
+
+test("walk-in verticals never reach the call sheet, callbacks included", () => {
+  const leads = [
+    lead({ id: 901, vertical: "phone_repair", bucket: "hot", score: 99 }),
+    lead({ id: 902, vertical: "phone_repair", callback_on: "2026-11-09", last_outcome: "come_back" }),
+    lead({ id: 903, vertical: "hvac", bucket: "hot", score: 60 }),
+  ];
+  assert.deepEqual(ids(selectToday(leads, { today: TODAY, goal: 40, nowMs: NOW })), [903]);
+});
+
+test("the walk-in list in public/ matches the packs flagged walk_in", async () => {
+  const { WALK_IN_VERTICALS } = await import("../public/today.js");
+  const { VERTICALS } = await import("../lib/verticals/index.js");
+  const flagged = Object.values(VERTICALS).filter((p) => p.walk_in).map((p) => p.id).sort();
+  assert.deepEqual([...WALK_IN_VERTICALS].sort(), flagged);
+});

@@ -18,6 +18,16 @@ import { isDue } from "./desk-view.js";
 
 const WEEK_MS = 7 * 86400000;
 
+// Verticals worked in person on the daily route rather than called. Their
+// leads never go on the call sheet, callbacks included: a come-back date is a
+// visit, and it is the route that brings it back. Mirrors the walk_in flag on
+// the packs in lib/verticals/; test/today.test.js keeps the two in step.
+export const WALK_IN_VERTICALS = ["phone_repair"];
+
+function callable(lead) {
+  return !WALK_IN_VERTICALS.includes(lead.vertical);
+}
+
 // Rank order is the work order. "other" catches a lead whose bucket changed
 // after it was picked, so an unexpected state sorts last instead of vanishing.
 //
@@ -64,7 +74,7 @@ function byScoreDesc(a, b) {
 // what is left rather than by a quota of its own: a thin Hot day should spend
 // its slots on Warm, not waste them.
 export function selectToday(leads, { today, goal = 40, nowMs = Date.now() } = {}) {
-  const live = (leads || []).filter((l) => l.status !== "dnc");
+  const live = (leads || []).filter((l) => l.status !== "dnc" && callable(l));
   const callbacks = live.filter((l) => isDue(l, today)).sort((a, b) =>
     String(a.callback_on).localeCompare(String(b.callback_on)) || byScoreDesc(a, b));
 

@@ -8,6 +8,7 @@
   },
   "scripts": {
     "test": "node --test",
-    "sync-verticals": "node scripts/sync-verticals.js"
+    "sync-verticals": "node scripts/sync-verticals.js",
+    "phone-repair": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/phone-repair.js"
   }
 }

@@ -123,7 +123,7 @@ status, notes or callback.
   crossed with a filter is neither.
 - **Outcomes:** No answer and Left voicemail keep a lead on the call list.
   Talked, Meeting set and Not a fit move it to Worked. Do not contact hides it for good.
-- **Conversations today:** Talked, Meeting set, Not a fit and Do not contact count
+- **Conversations today:** Talked, Meeting set, Statement received, Not a fit and Do not contact count
   toward the daily goal (`desk.conversation_goal` in `config.json`, 40). The day
   rolls over at midnight Central.
 - **Copy for tracker:** copies today's conversations as rows lined up with the
@@ -139,6 +139,77 @@ statement in it checks before it creates, so running it again is safe and is
 how an existing database picks up a new column or table. The Today tab needs
 the `leads.today_on` column it adds, and saved views need the `saved_views`
 table; without them the tab comes back empty and views cannot be kept.
+
+## Phone repair: the walk-in route
+
+Phone repair is worked on foot, so it has its own way in and its own daily
+list. It is kept off the Today call list.
+
+- **Territory:** twelve ZIPs west of Houston, grouped into four zones
+  (`phone_repair` in `config.json`). Each weekday covers the next zone in
+  order and wraps around; the last route day stored is the pointer.
+- **Monthly sweep:** four queries ("phone repair", "cell phone repair",
+  "iPhone screen repair", "computer and phone repair") run for every ZIP.
+  The search asks Google for place ids only, which is free, and Place Details
+  is called only for ids not already stored, plus the top 25 shops by score
+  so their review counts stay current. No review text is fetched.
+- **Filtered out, with a reason** (`excluded_places`): chains (uBreakiFix and
+  Asurion, CPR, Batteries Plus, Apple, Best Buy, Walmart, corporate AT&T,
+  T-Mobile and Verizon stores), duplicates by place id or by phone plus
+  street, listings outside the ZIPs, and closed shops. An excluded listing is
+  never looked up again. Carrier dealers (Cricket, Metro, Boost) are kept and
+  flagged "Check".
+- **Score** (0 to 100, weights in `weights.displacement_profiles.phone_repair`):
+  review count, a small boost at 4.0 stars and up, open by 10 AM on weekdays,
+  Square or Clover on the site (flagged), repair software with payments built
+  in such as RepairDesk, RepairShopr or CellSmart (flagged, penalized), and
+  new this month. No website is neutral.
+- **Owner:** from the Texas Comptroller's sales tax permit open data when the
+  permit sits at the shop's address and shares a word with its name. A sole
+  proprietor's permit names the owner; an LLC's names only the company, so the
+  owner is left blank to fill in at the counter. Nothing is guessed.
+- **Today's Route** (sidebar): up to 20 shops in the day's zone, new or due a
+  come-back, best score first, in nearest-neighbor order. Each stop shows its
+  number, address, phone, score, flags and owner, with buttons for Talked,
+  Statement received, Come back (asks for a date), Not a fit and Do not
+  contact. Talked and Statement received count as conversations; Statements
+  is a filter on every tab. The Maps buttons split the route into legs of ten
+  stops, the most one Google link holds. Export CSV downloads the stops.
+- **Walk-in script:** a free statement audit framed in dollars a year, no
+  savings promised before the statement is read, and dual pricing or a cash
+  discount only, never surcharging. Under thirty seconds aloud.
+
+The start point. `ROUTE_START_LAT` and `ROUTE_START_LNG` only choose the first
+stop. They appear in no page, link, CSV or log: the first Maps link has no
+origin, so Google starts from wherever your phone is. Set them without ever
+writing the address down:
+
+```powershell
+npm run phone-repair -- set-start
+```
+
+Type the address, press Enter, then Ctrl+Z and Enter. It is sent to Google's
+Geocoding API and only the coordinates are kept, in `.env`.
+
+Schedules (`vercel.json`, Vercel Cron, set `CRON_SECRET` in Vercel):
+
+- Weekdays 12:30 UTC (7:30 AM Central in summer, 6:30 in winter): build the
+  day's route. The route is also built the first time it is opened, so a
+  missed run costs nothing.
+- Days 1 to 5 of each month, 11:00 UTC: the sweep. Each run has 45 seconds,
+  saves what it finished, and the next picks up the rest; once a month is
+  done the remaining runs do nothing.
+
+The first sweep of a territory is too big for one cron run. Run it from your
+machine, where it has no time limit:
+
+```powershell
+npm run phone-repair -- refresh
+```
+
+Setup needs `supabase/schema.sql` re-run first: it adds `zip`, `lat`, `lng`
+and `flags` to `leads`, the `excluded_places`, `route_days` and `jobs` tables,
+and the two new outcomes.
 
 ## Using the dashboard
 
@@ -255,7 +326,10 @@ Buckets: Hot ≥ 70, Warm 40–69, Cold < 40. Tune all weights in `config.json`.
 config.json                  settings: search area, verticals, weights, personal/CAN-SPAM
 vercel.json                  static output dir, framework pin, function timeout
 api/
-  leads.js                   the one endpoint: fetch → score → campaigns
+  leads.js                   the search endpoint: fetch → score → campaigns
+  desk.js                    saved leads, outcomes, the daily count, the tracker export
+  route.js                   Today's Route: stops, Maps links, CSV, owner by hand
+  cron.js                    scheduled jobs: the weekday route, the monthly sweep
 lib/
   pipeline.js                dedupe, chain filter, enrich, score → display rows
   scoring.js                 two-track scoring engine
@@ -269,12 +343,23 @@ lib/
   verticals/                 one pack per niche + registry (index.js) + keyword matching
   http.js                    robots-aware fetch, timeouts, global budget
   config.js                  config loader (secrets from env)
+  territory.js               ZIPs, zones and the weekday zone rotation
+  route.js                   stop selection, nearest-neighbor order, Maps links, CSV
+  route-day.js               one weekday's route: compose, store, show
+  phone-repair.js            chain rules, dedupe, hours, flags and score for phone repair
+  phone-repair-refresh.js    the monthly territory sweep
+  phone-repair-store.js      Supabase side of the route and the sweep
+  phone-repair-live.js       the real Google, website and permit calls for the sweep
+  places.js                  ids-only Text Search and Place Details
+  comptroller.js             owner names from Texas sales tax permits
+  demo-route.js              made-up shops for the route demo
   models.js                  Business / ScoredLead factories
 public/
   index.html                 UI shell
   dashboard.css              styles
   dashboard.js               client rendering, filter/sort/copy
   today.js                   the Today list: what it holds and in what order
+  route-view.js              Today's Route labels and small pure helpers
   facets.js                  the filter facets and the pure logic that applies them
   desk-view.js               pure view logic: which leads a tab shows, how a row reads
   research.js                "who to ask for" deep links
@@ -283,6 +368,7 @@ public/
   verticals.json             picker list, generated by npm run sync-verticals
   demo_places.json           bundled demo data
 scripts/sync-verticals.js    regenerates public/verticals.json from the registry
+scripts/phone-repair.js      sweep, route and set-start from the command line
 test/                        node --test suite
 docs/superpowers/            design specs + implementation plans
 ```

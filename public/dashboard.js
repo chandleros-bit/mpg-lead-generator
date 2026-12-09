@@ -10,11 +10,14 @@ import { leadsToCsv } from "./csv.js";
 import { readResponse, errorMessage } from "./response.js";
 import { openStatus } from "./hours.js";
 import {
-  OUTCOME_LABELS, CONVERSATION_OUTCOMES, ATTEMPT_OUTCOMES, FILTERS, areaFrom, isNewLead,
+  OUTCOME_LABELS, CONVERSATION_OUTCOMES, ATTEMPT_OUTCOMES, VISIT_OUTCOMES, FILTERS, areaFrom, isNewLead,
   lastTouch, rowChips, visibleLeads, filterCounts, tabLeads, telHref,
   applyOpenOnly, applySearch, applyFilter,
 } from "./desk-view.js";
 import { composeToday, orderToday, sectionLabel } from "./today.js";
+import {
+  STATUS_LABELS, VISIT_BUTTONS, STATUS_AFTER, defaultComeBack, linkLabel, statusFromOutcome, visitedCount,
+} from "./route-view.js";
 import {
   FACETS, getFacet, optionsFor, facetCounts, toggleValue, setFacet,
   activeChips, clearChip, countActive, sanitize as sanitizeFacets,
@@ -45,7 +48,11 @@ import {
     goal: 40,
     today: dayIn(new Date()),
     counts: null,
-    conv: { total: 0, talked: 0, meeting_set: 0, not_a_fit: 0, dnc: 0 },
+    conv: { total: 0, talked: 0, meeting_set: 0, not_a_fit: 0, dnc: 0, statement_received: 0 },
+    route: null,        // today's walk-in route, from /api/route
+    routeError: null,
+    comeBack: {},       // stop id → date being picked for a come-back
+    walkIn: {},         // vertical id → true for verticals worked on foot
     openId: null,
     detail: {},         // lead id → { campaign, calls } (desk mode)
     draft: {},          // lead id → in-progress outcome form
@@ -61,6 +68,7 @@ import {
    "copy-tracker", "runbar", "run-btn", "run-hint", "city-input", "state-input", "miles-input", "banner", "filters",
    "open-only", "search", "download-csv", "tabs-niches", "tabs-broad", "count-today", "count-all", "count-new",
    "facet-btn", "facet-badge", "facet-panel", "active-chips", "views",
+   "route", "route-links", "route-csv", "route-script", "route-script-text", "route-script-note", "route-stops", "count-route",
    "mode", "operator", "avatar", "brand-co", "toast"].forEach(function (id) {
     el[id.replace(/-([a-z])/g, function (_, c) { return c.toUpperCase(); })] = document.getElementById(id);
   });
@@ -124,11 +132,12 @@ import {
     return Promise.resolve();
   }
 
-  function isVerticalTab(tab) { return tab !== "today" && tab !== "due" && tab !== "all" && tab !== "new_week"; }
+  function isVerticalTab(tab) { return tab !== "today" && tab !== "due" && tab !== "all" && tab !== "new_week" && tab !== "route"; }
   function labelFor(id) { return state.labels[id] || String(id || "").replace(/_/g, " "); }
 
   function tabTitle(tab) {
     if (tab === "today") return "Today";
+    if (tab === "route") return "Today's Route";
     if (tab === "due") return "Due today";
     if (tab === "all") return "All leads";
     if (tab === "new_week") return "New this week";
@@ -167,7 +176,7 @@ import {
   }
 
   function localConv() {
-    var c = { total: 0, talked: 0, meeting_set: 0, not_a_fit: 0, dnc: 0 };
+    var c = { total: 0, talked: 0, meeting_set: 0, not_a_fit: 0, dnc: 0, statement_received: 0 };
     state.localCalls.forEach(function (call) {
       if (call.call_date === state.today && CONVERSATION.has(call.outcome)) { c.total++; c[call.outcome]++; }
     });
@@ -206,6 +215,7 @@ import {
     el.convBreak.innerHTML =
       "<span><b>" + conv.talked + "</b> talked</span>" +
       "<span><b>" + conv.meeting_set + "</b> meeting set</span>" +
+      "<span><b>" + (conv.statement_received || 0) + "</b> statements</span>" +
       "<span><b>" + conv.not_a_fit + "</b> not a fit</span>" +
       "<span><b>" + conv.dnc + "</b> do not contact</span>";
   }
@@ -218,6 +228,16 @@ import {
 
   function renderHead() {
     el.tabTitle.textContent = tabTitle(state.tab);
+    if (state.tab === "route") {
+      var rt = state.route;
+      el.tabMeta.textContent = rt && rt.zone
+        ? [rt.zone.label, rt.stops.length + " stop" + (rt.stops.length === 1 ? "" : "s"), visitedCount(rt.stops) + " visited"].join(" · ")
+        : "";
+      el.runbar.hidden = true;
+      el.runHint.hidden = true;
+      el.runLine.innerHTML = "";
+      return;
+    }
     var inTab = tabLeads(currentPool(), state.tab, state.today);
     var toCall = inTab.filter(function (l) { return l.status === "to_call"; }).length;
     var bits = [inTab.length + " lead" + (inTab.length === 1 ? "" : "s")];
@@ -227,7 +247,10 @@ import {
     el.tabMeta.textContent = bits.join(" · ");
 
     var vt = isVerticalTab(state.tab);
-    el.runbar.hidden = !vt;
+    // Walk-in verticals are filled by the monthly territory sweep, not by a
+    // search from here.
+    var walk = vt && state.walkIn[state.tab];
+    el.runbar.hidden = !vt || walk;
     el.runHint.hidden = vt;
     el.runBtn.textContent = vt ? "Run " + labelFor(state.tab) + " search" : "Run search";
 
@@ -431,7 +454,8 @@ import {
       ? '<span class="owner">Owner on site: <strong>' + esc(l.owner.name || "") + "</strong>" +
         (l.owner.email ? ' · <a href="mailto:' + esc(l.owner.email) + '">' + esc(l.owner.email) + "</a>" : "") + "</span>"
       : "";
-    var talk = camp ? '<p class="talk">' + esc(camp.voicemail) + "</p>" : '<p class="talk">Loading outreach…</p>';
+    var walk = !!state.walkIn[l.vertical];
+    var talk = camp ? '<p class="talk">' + esc(walk && camp.walk_in ? camp.walk_in : camp.voicemail) + "</p>" : '<p class="talk">Loading outreach…</p>';
     var copies = camp
       ? '<button class="btn btn-sm" type="button" data-copy="' + esc("Subject: " + camp.email1_subject + "\n\n" + camp.email1_body) + '">Copy email 1</button>' +
         '<button class="btn btn-sm" type="button" data-copy="' + esc("Subject: " + camp.email2_subject + "\n\n" + camp.email2_body) + '">Email 2</button>' +
@@ -457,13 +481,16 @@ import {
           (l.website ? '<a class="dlabel" href="' + esc(l.website) + '" target="_blank" rel="noopener">Open website</a>' : "") +
         "</div>" +
         '<div class="dcol outcome">' +
-          '<span class="out-title">Call outcome</span>' +
-          '<div class="out-group"><span class="out-sub">No conversation</span><div class="out-btns">' + ATTEMPT_OUTCOMES.map(ob).join("") + "</div></div>" +
-          '<div class="out-group"><span class="out-sub">Conversation · counts toward today\'s goal</span><div class="out-btns">' + CONVERSATION_OUTCOMES.map(ob).join("") + "</div></div>" +
+          (walk
+            ? '<span class="out-title">Visit outcome</span>' +
+              '<div class="out-group"><div class="out-btns">' + VISIT_OUTCOMES.map(ob).join("") + "</div></div>"
+            : '<span class="out-title">Call outcome</span>' +
+              '<div class="out-group"><span class="out-sub">No conversation</span><div class="out-btns">' + ATTEMPT_OUTCOMES.map(ob).join("") + "</div></div>" +
+              '<div class="out-group"><span class="out-sub">Conversation · counts toward today\'s goal</span><div class="out-btns">' + CONVERSATION_OUTCOMES.map(ob).join("") + "</div></div>") +
           '<div class="out-fields">' +
             (conv ? '<label class="dm"><input type="checkbox" data-field="dm"' + (d.dm ? " checked" : "") + '>Spoke with the decision maker</label>' : "") +
             (conv ? '<label>Spoke with<input type="text" data-field="contact" placeholder="Mike / Owner" value="' + esc(d.contact) + '"></label>' : "") +
-            '<label>Call back on<input type="date" data-field="callback" value="' + esc(d.callback) + '"></label>' +
+            '<label>' + (walk ? "Come back on" : "Call back on") + '<input type="date" data-field="callback" value="' + esc(d.callback) + '"></label>' +
             '<button class="btn btn-dark save-next" type="button" data-save="1"' + (d.outcome ? "" : " disabled") + ">Save and next lead " + CHEVRON + "</button>" +
           "</div>" +
         "</div>" +
@@ -506,6 +533,16 @@ import {
 
   function render() {
     if (state.mode === "local") ensureLocalToday();
+    var onRoute = state.tab === "route";
+    document.querySelector(".main").classList.toggle("on-route", onRoute);
+    el.route.hidden = !onRoute;
+    if (onRoute) {
+      renderSidebar();
+      renderHead();
+      renderCounter();
+      renderRoute();
+      return;
+    }
     renderSidebar();
     renderHead();
     renderViews();
@@ -536,6 +573,7 @@ import {
 
   function loadTab() {
     state.today = dayIn(new Date());
+    if (state.tab === "route") return loadRoute();
     if (state.mode === "local") { render(); return Promise.resolve(); }
     var v = isVerticalTab(state.tab) ? state.tab : state.tab === "today" ? "today" : "all";
     el.rows.innerHTML = '<div class="state">Loading…</div>';
@@ -642,6 +680,7 @@ import {
     var lead = findLead(id);
     var d = state.draft[id];
     if (!lead || !d || !d.outcome) return;
+    if (d.outcome === "come_back" && !d.callback) { toast("Pick the day to come back."); return; }
     var list = visible();
     var idx = list.findIndex(function (l) { return String(l.id) === String(id); });
     var next = list[idx + 1] || null;
@@ -650,7 +689,8 @@ import {
       contact: conv ? d.contact : "", notes: d.notes, callback_on: d.callback || null };
 
     function applyLocal() {
-      var statusFor = { no_answer: "to_call", voicemail: "to_call", talked: "worked", meeting_set: "worked", not_a_fit: "worked", dnc: "dnc" };
+      var statusFor = { no_answer: "to_call", voicemail: "to_call", talked: "worked", meeting_set: "worked", not_a_fit: "worked", dnc: "dnc",
+        statement_received: "worked", come_back: "to_call" };
       Object.assign(lead, { status: statusFor[d.outcome], last_outcome: d.outcome, last_touch_at: new Date().toISOString(),
         callback_on: d.callback || null, notes: d.notes });
       state.localCalls.push({ lead_id: lead.id, outcome: d.outcome, call_date: state.today });
@@ -718,6 +758,205 @@ import {
     rerenderRow(id);
     if (state.openId != null) fetchDetail(findLead(id));
   }
+
+  // ---------- today's route ----------
+
+  function routeStop(id) {
+    var stops = (state.route && state.route.stops) || [];
+    for (var i = 0; i < stops.length; i++) if (String(stops[i].id) === String(id)) return stops[i];
+    return null;
+  }
+
+  function stopHtml(s) {
+    var tel = telHref(s.phone);
+    var flags = (s.flags || []).map(function (f) {
+      var kind = f.code === "pos" || f.code === "new_this_month" ? " sig" : f.code === "chain_check" || f.code === "repair_software" ? " warn" : "";
+      return '<span class="chip' + kind + '">' + esc(f.label) + "</span>";
+    }).join("");
+    var owner = s.owner && s.owner.name
+      ? '<span class="dlabel">Owner</span> <strong>' + esc(s.owner.name) + "</strong>" +
+        (s.owner.source === "comptroller" ? ' <span class="src">sales tax permit</span>' : "")
+      : '<label class="owner-edit"><span class="dlabel">Owner</span>' +
+        '<input type="text" data-owner-input="' + esc(s.id) + '" placeholder="Ask at the counter" maxlength="120">' +
+        '<button class="btn btn-sm" type="button" data-owner-save="' + esc(s.id) + '">Save</button></label>' +
+        (s.owner && s.owner.entity ? ' <span class="src">Permit: ' + esc(s.owner.entity) + "</span>" : "");
+    var picking = state.comeBack[s.id];
+    var btns = VISIT_BUTTONS.map(function (o) {
+      return '<button class="ob' + (o === "dnc" ? " dnc" : "") + '" type="button" data-visit="' + o + '" aria-pressed="' +
+        (s.status === o || (o === "come_back" && !!picking)) + '">' + esc(STATUS_LABELS[o]) + "</button>";
+    }).join("");
+    var cb = picking
+      ? '<div class="cb-row"><label>Come back on <input type="date" data-cb-date="' + esc(s.id) + '" value="' + esc(picking) + '" min="' + esc(state.today) + '"></label>' +
+        '<button class="btn btn-dark btn-sm" type="button" data-cb-save="' + esc(s.id) + '">Save</button>' +
+        '<button class="btn btn-quiet btn-sm" type="button" data-cb-cancel="' + esc(s.id) + '">Cancel</button></div>'
+      : "";
+    var when = s.status === "come_back" && s.callback_on ? " on " + s.callback_on : "";
+    return (
+      '<li class="stop st-' + esc(s.status) + '" data-stop-id="' + esc(s.id) + '">' +
+        '<span class="stop-n" aria-label="Stop ' + esc(s.stop) + '">' + esc(s.stop) + "</span>" +
+        '<div class="stop-body">' +
+          '<div class="stop-top"><span class="stop-name">' + esc(s.name) + "</span>" +
+            '<span class="score ' + esc(s.bucket) + '" aria-label="Score ' + esc(s.score) + '">' + esc(s.score) + "</span>" +
+            '<span class="stop-status">' + esc(STATUS_LABELS[s.status] || "New") + esc(when) + "</span></div>" +
+          '<div class="stop-addr">' + esc(s.address || "") +
+            (tel ? ' · <a href="' + esc(tel) + '">' + esc(s.phone) + "</a>" : s.phone ? " · " + esc(s.phone) : "") + "</div>" +
+          (flags ? '<div class="chips">' + flags + "</div>" : "") +
+          '<div class="stop-owner">' + owner + "</div>" +
+          '<div class="out-btns">' + btns + "</div>" + cb +
+        "</div>" +
+      "</li>"
+    );
+  }
+
+  function renderRoute() {
+    var rt = state.route;
+    el.countRoute.textContent = rt && rt.stops ? rt.stops.length : "";
+    if (state.routeError) {
+      el.routeLinks.innerHTML = "";
+      el.routeScript.hidden = true;
+      el.routeStops.innerHTML = '<li class="empty">' + state.routeError + "</li>";
+      return;
+    }
+    if (!rt) { el.routeStops.innerHTML = '<li class="state">Loading…</li>'; return; }
+    el.routeScript.hidden = !rt.script;
+    if (rt.script) {
+      el.routeScriptText.textContent = rt.script.text;
+      el.routeScriptNote.textContent = rt.script.note;
+    }
+    el.routeLinks.innerHTML = (rt.links || []).map(function (link) {
+      return '<a class="btn btn-blue" href="' + esc(link.url) + '" target="_blank" rel="noopener">Open in Maps: ' + esc(linkLabel(link)) + "</a>";
+    }).join("");
+    el.routeCsv.hidden = !(rt.stops && rt.stops.length);
+    if (!rt.zone) {
+      el.routeStops.innerHTML = '<li class="empty"><strong>No route today.</strong>Routes are built on weekdays. The next one is ready Monday morning.</li>';
+      return;
+    }
+    if (!rt.stops.length) {
+      el.routeStops.innerHTML = '<li class="empty"><strong>Nothing due in ' + esc(rt.zone.label) + " today.</strong>Every shop here is visited or set to come back later. Tomorrow moves to the next zone.</li>";
+      return;
+    }
+    el.routeStops.innerHTML = rt.stops.map(stopHtml).join("");
+  }
+
+  function loadRoute() {
+    state.routeError = null;
+    render();
+    var counts = state.mode === "local" ? Promise.resolve() : api("/api/desk").then(function (res) {
+      if (res.ok && res.parsed) {
+        state.counts = res.data.counts || state.counts;
+        state.conv = res.data.conversations || state.conv;
+        state.goal = res.data.goal || state.goal;
+      }
+    }).catch(function () {});
+    var route = api("/api/route" + (DEMO ? "?demo=1" : "")).then(function (res) {
+      if (res.status === 503 && res.parsed) {
+        state.routeError = "<strong>" + esc(res.data.error || "The route needs the database.") + "</strong>The route is built from saved shops, so it needs the database.";
+        return;
+      }
+      if (res.status === 401) { state.routeError = "<strong>Passphrase rejected.</strong>Reload the page to try again."; return; }
+      if (!res.ok || !res.parsed) { state.routeError = "<strong>Could not load the route.</strong>" + esc(errorMessage(res)); return; }
+      state.route = res.data;
+    }).catch(function () {
+      state.routeError = "<strong>Could not reach the server.</strong>Check your connection and reload.";
+    });
+    return Promise.all([counts, route]).then(render);
+  }
+
+  function saveVisit(id, outcome, date) {
+    var s = routeStop(id);
+    if (!s) return;
+    if (outcome === "come_back" && !date) { toast("Pick the day to come back."); return; }
+    function apply() {
+      s.status = statusFromOutcome(outcome);
+      s.callback_on = outcome === "come_back" ? date : null;
+      delete state.comeBack[id];
+      var conv = CONVERSATION.has(outcome);
+      toast(STATUS_LABELS[outcome] + " saved" + (conv ? ". Conversation counted." : "."));
+      render();
+    }
+    if (state.mode === "local") {
+      state.localCalls.push({ lead_id: s.id, outcome: outcome, call_date: state.today });
+      var lead = findLead(s.id);
+      if (lead) Object.assign(lead, { status: STATUS_AFTER[outcome], last_outcome: outcome, callback_on: date || null });
+      apply();
+      return;
+    }
+    api("/api/desk", { method: "POST", body: { action: "outcome", lead_id: s.id, outcome: outcome, callback_on: date || null, notes: s.notes } })
+      .then(function (res) {
+        if (!res.ok || !res.parsed) { toast("Could not save: " + errorMessage(res)); return; }
+        if (res.data.conversations) state.conv = res.data.conversations;
+        apply();
+        refreshCounts();
+      }).catch(function () { toast("Could not reach the server. Nothing was saved."); });
+  }
+
+  function saveOwner(id, name) {
+    var s = routeStop(id);
+    name = String(name || "").trim();
+    if (!s || !name) return;
+    function apply(owner) { s.owner = owner; toast("Owner saved."); renderRoute(); }
+    if (state.mode === "local") { apply(Object.assign({}, s.owner || {}, { name: name, title: "Owner", source: "manual" })); return; }
+    api("/api/route", { method: "POST", body: { action: "owner", lead_id: s.id, name: name } }).then(function (res) {
+      if (!res.ok || !res.parsed || !res.data.lead) { toast("Owner not saved: " + errorMessage(res)); return; }
+      apply(res.data.lead.owner);
+    }).catch(function () { toast("Could not reach the server. Nothing was saved."); });
+  }
+
+  el.routeStops.addEventListener("click", function (e) {
+    var v = e.target.closest("[data-visit]");
+    if (v) {
+      var id = v.closest("[data-stop-id]").getAttribute("data-stop-id");
+      var o = v.getAttribute("data-visit");
+      if (o === "come_back") {
+        if (state.comeBack[id]) delete state.comeBack[id];
+        else state.comeBack[id] = defaultComeBack(state.today);
+        renderRoute();
+        return;
+      }
+      saveVisit(id, o, null);
+      return;
+    }
+    var save = e.target.closest("[data-cb-save]");
+    if (save) {
+      var sid = save.getAttribute("data-cb-save");
+      var input = el.routeStops.querySelector('[data-cb-date="' + cssEsc(sid) + '"]');
+      saveVisit(sid, "come_back", input && input.value);
+      return;
+    }
+    var cancel = e.target.closest("[data-cb-cancel]");
+    if (cancel) { delete state.comeBack[cancel.getAttribute("data-cb-cancel")]; renderRoute(); return; }
+    var own = e.target.closest("[data-owner-save]");
+    if (own) {
+      var oid = own.getAttribute("data-owner-save");
+      var box = el.routeStops.querySelector('[data-owner-input="' + cssEsc(oid) + '"]');
+      saveOwner(oid, box && box.value);
+    }
+  });
+
+  el.routeStops.addEventListener("change", function (e) {
+    var d = e.target.closest("[data-cb-date]");
+    if (d) state.comeBack[d.getAttribute("data-cb-date")] = d.value;
+  });
+
+  el.routeStops.addEventListener("keydown", function (e) {
+    var box = e.target.closest("[data-owner-input]");
+    if (box && e.key === "Enter") { e.preventDefault(); saveOwner(box.getAttribute("data-owner-input"), box.value); }
+  });
+
+  // The server writes the CSV, so the file is the same one the API serves.
+  el.routeCsv.addEventListener("click", function () {
+    var headers = DEMO ? {} : { "X-App-Passphrase": ensurePass() };
+    fetch("/api/route?format=csv" + (DEMO ? "&demo=1" : ""), { headers: headers }).then(function (r) {
+      if (!r.ok) throw new Error(String(r.status));
+      return r.blob();
+    }).then(function (blob) {
+      var a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "route-" + ((state.route && state.route.day) || state.today) + ".csv";
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+    }).catch(function () { toast("Could not download the route."); });
+  });
 
   // ---------- events ----------
 
@@ -997,7 +1236,8 @@ import {
       var saved = recall(KEYS.tab);
       // "due" is a tab this build no longer has; anyone who left it stored
       // lands on Today, which is where its callbacks live now.
-      var known = saved && (state.labels[saved] || saved === "today" || saved === "all" || saved === "new_week");
+      list.forEach(function (v) { if (v.walk_in) state.walkIn[v.id] = true; });
+      var known = saved && (state.labels[saved] || saved === "today" || saved === "all" || saved === "new_week" || saved === "route");
       state.tab = DEMO ? "all" : known ? saved : "today";
     });
 
